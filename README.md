@@ -77,5 +77,3 @@ task clean          # удалить dist/, cover.out, cover.html
 - [@alxmcp](https://github.com/alxmcp)
 - [@TheAirBlow](https://github.com/TheAirBlow)
 - [@1984Enjoyer](https://github.com/1984Enjoyer)
-
-<!-- Подключено к VK Turn Proxy как git submodule core/ (https://github.com/LeadRider/vk-turn-proxy). -->
