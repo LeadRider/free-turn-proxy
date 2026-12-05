@@ -158,7 +158,8 @@ dockers_v2:
       - server
     dockerfile: Dockerfile.goreleaser
     images:
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY }}"
+      # Docker требует lowercase имя; GitHub-владелец может быть с заглавными.
+      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY | tolower }}"
     tags:
       - "{{ .Version }}"
       - '{{ if not .Prerelease }}latest{{ end }}'
