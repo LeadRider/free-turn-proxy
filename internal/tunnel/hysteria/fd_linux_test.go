@@ -4,6 +4,7 @@ package hysteria
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"syscall"
@@ -32,11 +33,12 @@ func TestBackendUpFDForwardsOverKernelDescriptor(t *testing.T) {
 	tcpEcho := echoTCP(t)
 	udpEcho := echoUDP(t)
 
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pc.Close() })
+	t.Cleanup(func() { _ = pc.Close() })
 
 	appFD, tunFD := socketPair(t)
 	appEP, err := fdbased.New(&fdbased.Options{FDs: []int{appFD}, MTU: 1280})
@@ -53,15 +55,15 @@ func TestBackendUpFDForwardsOverKernelDescriptor(t *testing.T) {
 		}
 		return udpEcho.LocalAddr().String()
 	}
-	if err := b.UpFD(Config{
+	if upErr := b.UpFD(Config{
 		Server:     serverAddr.String(),
 		Password:   "secret",
 		ServerName: "test",
 		Insecure:   true,
-	}, tunFD, 1280); err != nil {
-		t.Fatalf("up: %v", err)
+	}, tunFD, 1280); upErr != nil {
+		t.Fatalf("up: %v", upErr)
 	}
-	t.Cleanup(func() { b.Down() })
+	t.Cleanup(func() { _ = b.Down() })
 
 	phone := phoneStack(t, appEP)
 
@@ -73,15 +75,15 @@ func TestBackendUpFDForwardsOverKernelDescriptor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tcp dial: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	msg := []byte("tcp over kernel fd")
-	if _, err := conn.Write(msg); err != nil {
-		t.Fatalf("tcp write: %v", err)
+	if _, writeErr := conn.Write(msg); writeErr != nil {
+		t.Fatalf("tcp write: %v", writeErr)
 	}
 	got := make([]byte, len(msg))
-	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := io.ReadFull(conn, got); err != nil {
-		t.Fatalf("tcp read: %v", err)
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, readErr := io.ReadFull(conn, got); readErr != nil {
+		t.Fatalf("tcp read: %v", readErr)
 	}
 	if !bytes.Equal(got, msg) {
 		t.Fatalf("tcp echo mismatch: %q", got)
@@ -95,13 +97,13 @@ func TestBackendUpFDForwardsOverKernelDescriptor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("udp dial: %v", err)
 	}
-	defer uconn.Close()
+	defer func() { _ = uconn.Close() }()
 	umsg := []byte("udp over kernel fd")
-	if _, err := uconn.Write(umsg); err != nil {
-		t.Fatalf("udp write: %v", err)
+	if _, writeErr := uconn.Write(umsg); writeErr != nil {
+		t.Fatalf("udp write: %v", writeErr)
 	}
 	ubuf := make([]byte, 256)
-	uconn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = uconn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	n, err := uconn.Read(ubuf)
 	if err != nil {
 		t.Fatalf("udp read: %v", err)

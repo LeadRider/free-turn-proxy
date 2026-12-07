@@ -91,7 +91,7 @@ func (b *Backend) Up(cfg Config, ep stack.LinkEndpoint) error {
 	}
 	serverName := cfg.ServerName
 	if serverName == "" {
-		if host, _, err := net.SplitHostPort(cfg.Server); err == nil {
+		if host, _, splitErr := net.SplitHostPort(cfg.Server); splitErr == nil {
 			serverName = host
 		}
 	}
@@ -118,7 +118,7 @@ func (b *Backend) Up(cfg Config, ep stack.LinkEndpoint) error {
 
 	stk, err := newStack(ep)
 	if err != nil {
-		cli.Close()
+		_ = cli.Close()
 		return err
 	}
 	b.attach(stk, cli)
@@ -161,7 +161,7 @@ func (b *Backend) Down() error {
 	close(b.closed)
 	b.stk.Destroy()
 	b.ep.Close()
-	b.cli.Close()
+	_ = b.cli.Close()
 	b.cli, b.stk, b.ep = nil, nil, nil
 	b.deps.Log.Infof("tunnel: hysteria down")
 	return nil
@@ -265,11 +265,11 @@ func (b *Backend) attach(s *stack.Stack, cli client.Client) {
 		inConn := gonet.NewTCPConn(&wq, ep)
 		out, errDial := cli.TCP(b.target(id))
 		if errDial != nil {
-			inConn.Close()
+			_ = inConn.Close()
 			return
 		}
-		go func() { countCopy(out, inConn, &b.tx); out.Close() }()
-		go func() { countCopy(inConn, out, &b.rx); inConn.Close() }()
+		go func() { countCopy(out, inConn, &b.tx); _ = out.Close() }()
+		go func() { countCopy(inConn, out, &b.rx); _ = inConn.Close() }()
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpFwd.HandlePacket)
 
@@ -283,12 +283,12 @@ func (b *Backend) attach(s *stack.Stack, cli client.Client) {
 		inConn := gonet.NewUDPConn(&wq, ep)
 		out, errDial := cli.UDP()
 		if errDial != nil {
-			inConn.Close()
+			_ = inConn.Close()
 			return true
 		}
 		dst := b.target(id)
 		go func() {
-			defer inConn.Close()
+			defer func() { _ = inConn.Close() }()
 			buf := make([]byte, 65535)
 			for {
 				n, _, err := inConn.ReadFrom(buf)
@@ -302,7 +302,7 @@ func (b *Backend) attach(s *stack.Stack, cli client.Client) {
 			}
 		}()
 		go func() {
-			defer out.Close()
+			defer func() { _ = out.Close() }()
 			for {
 				data, _, err := out.Receive()
 				if err != nil {
