@@ -2,6 +2,7 @@ package hysteria
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -19,6 +20,7 @@ func TestLiveServer(t *testing.T) {
 	if infoPath == "" || server == "" {
 		t.Skip("HY_LIVE_INFO/HY_LIVE_SERVER не заданы")
 	}
+	//nolint:gosec // the path is supplied by the operator running the live test.
 	raw, err := os.ReadFile(infoPath)
 	if err != nil {
 		t.Fatal(err)
@@ -27,50 +29,54 @@ func TestLiveServer(t *testing.T) {
 		Password  string `json:"password"`
 		PinSHA256 string `json:"pinSHA256"`
 	}
-	if err := json.Unmarshal(raw, &info); err != nil {
-		t.Fatal(err)
+	if unmarshalErr := json.Unmarshal(raw, &info); unmarshalErr != nil {
+		t.Fatal(unmarshalErr)
 	}
 
-	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	echo, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer echo.Close()
+	defer func() { _ = echo.Close() }()
 	go func() {
 		for {
-			c, err := echo.Accept()
-			if err != nil {
+			c, acceptErr := echo.Accept()
+			if acceptErr != nil {
 				return
 			}
-			go func() { io.Copy(c, c); c.Close() }()
+			go func() {
+				_, _ = io.Copy(c, c)
+				_ = c.Close()
+			}()
 		}
 	}()
 
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pc.Close()
+	defer func() { _ = pc.Close() }()
 
 	b := New(Deps{Factory: &pcFactory{pc: pc}})
-	if err := b.Up(Config{Server: server, Password: info.Password, PinSHA256: info.PinSHA256}, channel.New(16, 1280, "")); err != nil {
-		t.Fatalf("up: %v", err)
+	if upErr := b.Up(Config{Server: server, Password: info.Password, PinSHA256: info.PinSHA256}, channel.New(16, 1280, "")); upErr != nil {
+		t.Fatalf("up: %v", upErr)
 	}
-	defer b.Down()
+	defer func() { _ = b.Down() }()
 
 	conn, err := b.cli.TCP(echo.Addr().String())
 	if err != nil {
 		t.Fatalf("tcp via hysteria: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	msg := []byte("live hysteria2 round trip")
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, err := conn.Write(msg); err != nil {
-		t.Fatal(err)
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, writeErr := conn.Write(msg); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	got := make([]byte, len(msg))
-	if _, err := io.ReadFull(conn, got); err != nil {
-		t.Fatal(err)
+	if _, readErr := io.ReadFull(conn, got); readErr != nil {
+		t.Fatal(readErr)
 	}
 	if !bytes.Equal(got, msg) {
 		t.Fatalf("echo mismatch: %q", got)

@@ -77,47 +77,53 @@ func pump(from, to *channel.Endpoint) {
 
 func echoTCP(t *testing.T) net.Listener {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		for {
-			c, err := ln.Accept()
-			if err != nil {
+			c, acceptErr := ln.Accept()
+			if acceptErr != nil {
 				return
 			}
-			go func() { io.Copy(c, c); c.Close() }()
+			go func() {
+				_, _ = io.Copy(c, c)
+				_ = c.Close()
+			}()
 		}
 	}()
-	t.Cleanup(func() { ln.Close() })
+	t.Cleanup(func() { _ = ln.Close() })
 	return ln
 }
 
 func echoUDP(t *testing.T) net.PacketConn {
 	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		buf := make([]byte, 65535)
 		for {
-			n, a, err := pc.ReadFrom(buf)
-			if err != nil {
+			n, a, readErr := pc.ReadFrom(buf)
+			if readErr != nil {
 				return
 			}
-			pc.WriteTo(buf[:n], a)
+			_, _ = pc.WriteTo(buf[:n], a)
 		}
 	}()
-	t.Cleanup(func() { pc.Close() })
+	t.Cleanup(func() { _ = pc.Close() })
 	return pc
 }
 
 // startServer поднимает сервер Hysteria2 и возвращает адрес и SHA-256 отпечаток его сертификата.
 func startServer(t *testing.T) (*net.UDPAddr, string) {
 	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,9 +137,13 @@ func startServer(t *testing.T) (*net.UDPAddr, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go srv.Serve()
-	t.Cleanup(func() { srv.Close() })
-	return pc.LocalAddr().(*net.UDPAddr), hex.EncodeToString(sum[:])
+	go func() { _ = srv.Serve() }()
+	t.Cleanup(func() { _ = srv.Close() })
+	addr, ok := pc.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatalf("unexpected UDP address type %T", pc.LocalAddr())
+	}
+	return addr, hex.EncodeToString(sum[:])
 }
 
 // phoneStack имитирует приложение на Android: отправляет трафик в TUN-endpoint.
@@ -163,11 +173,12 @@ func TestBackendForwardsTCPAndUDP(t *testing.T) {
 	const tcpPort, udpPort = 443, 53
 
 	// Фабрика транспорта: в приложении здесь PacketConn TURN-релея.
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pc.Close() })
+	t.Cleanup(func() { _ = pc.Close() })
 
 	phoneEP := channel.New(1024, 1280, "")
 	tunEP := channel.New(1024, 1280, "")
@@ -182,15 +193,15 @@ func TestBackendForwardsTCPAndUDP(t *testing.T) {
 		}
 		return udpEcho.LocalAddr().String()
 	}
-	if err := b.Up(Config{
+	if upErr := b.Up(Config{
 		Server:     serverAddr.String(),
 		Password:   "secret",
 		ServerName: "test",
 		Insecure:   true,
-	}, tunEP); err != nil {
-		t.Fatalf("up: %v", err)
+	}, tunEP); upErr != nil {
+		t.Fatalf("up: %v", upErr)
 	}
-	t.Cleanup(func() { b.Down() })
+	t.Cleanup(func() { _ = b.Down() })
 
 	phone := phoneStack(t, phoneEP)
 
@@ -202,15 +213,15 @@ func TestBackendForwardsTCPAndUDP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tcp dial: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	msg := []byte("hello through hysteria tunnel")
-	if _, err := conn.Write(msg); err != nil {
-		t.Fatalf("tcp write: %v", err)
+	if _, writeErr := conn.Write(msg); writeErr != nil {
+		t.Fatalf("tcp write: %v", writeErr)
 	}
 	got := make([]byte, len(msg))
-	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := io.ReadFull(conn, got); err != nil {
-		t.Fatalf("tcp read: %v", err)
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, readErr := io.ReadFull(conn, got); readErr != nil {
+		t.Fatalf("tcp read: %v", readErr)
 	}
 	if !bytes.Equal(got, msg) {
 		t.Fatalf("tcp echo mismatch: %q", got)
@@ -224,13 +235,13 @@ func TestBackendForwardsTCPAndUDP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("udp dial: %v", err)
 	}
-	defer uconn.Close()
+	defer func() { _ = uconn.Close() }()
 	umsg := []byte("dns-like datagram")
-	if _, err := uconn.Write(umsg); err != nil {
-		t.Fatalf("udp write: %v", err)
+	if _, writeErr := uconn.Write(umsg); writeErr != nil {
+		t.Fatalf("udp write: %v", writeErr)
 	}
 	ubuf := make([]byte, 256)
-	uconn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = uconn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	n, err := uconn.Read(ubuf)
 	if err != nil {
 		t.Fatalf("udp read: %v", err)
@@ -249,30 +260,31 @@ func TestUpRejectsEmptyConfig(t *testing.T) {
 
 func TestPinnedCertificate(t *testing.T) {
 	serverAddr, pin := startServer(t)
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pc.Close() })
+	t.Cleanup(func() { _ = pc.Close() })
 
 	wrong := strings.Repeat("0", 64)
 	tunEP := channel.New(16, 1280, "")
 	b := New(Deps{Factory: &pcFactory{pc: pc}})
-	if err := b.Up(Config{Server: serverAddr.String(), Password: "secret", PinSHA256: wrong}, tunEP); err == nil {
-		b.Down()
+	if upErr := b.Up(Config{Server: serverAddr.String(), Password: "secret", PinSHA256: wrong}, tunEP); upErr == nil {
+		_ = b.Down()
 		t.Fatal("up with wrong pin must fail")
 	}
 
-	pc2, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc2, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pc2.Close() })
+	t.Cleanup(func() { _ = pc2.Close() })
 	ok := New(Deps{Factory: &pcFactory{pc: pc2}})
-	if err := ok.Up(Config{Server: serverAddr.String(), Password: "secret", PinSHA256: strings.ToUpper(pin)}, channel.New(16, 1280, "")); err != nil {
-		t.Fatalf("up with right pin: %v", err)
+	if upErr := ok.Up(Config{Server: serverAddr.String(), Password: "secret", PinSHA256: strings.ToUpper(pin)}, channel.New(16, 1280, "")); upErr != nil {
+		t.Fatalf("up with right pin: %v", upErr)
 	}
-	ok.Down()
+	_ = ok.Down()
 }
 
 func TestPinMustBeSHA256Hex(t *testing.T) {

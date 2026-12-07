@@ -105,9 +105,9 @@ tasks:
       - go vet ./...
 
   vuln:
-    desc: Run govulncheck
+    desc: Run govulncheck with documented false-positive exclusions
     cmds:
-      - govulncheck ./...
+      - scripts/govulncheck.sh
 
   tidy:
     desc: Tidy go.mod / go.sum
